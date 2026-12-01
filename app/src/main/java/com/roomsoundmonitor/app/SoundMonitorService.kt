@@ -65,6 +65,20 @@ class SoundMonitorService : Service() {
         val HISTORY_LOCK = Any()
 
         @Volatile
+        private var historyGeneration = 0L
+
+        fun clearHistory(context: Context) {
+            synchronized(HISTORY_LOCK) {
+                historyGeneration++
+                context.getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_HISTORY, "[]")
+                    .remove("last_alert")
+                    .apply()
+            }
+        }
+
+        @Volatile
         var serviceRunning = false
             private set
 
@@ -101,7 +115,7 @@ class SoundMonitorService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    private val consecutiveHits = mutableMapOf<String, Int>()
+    private var consecutiveHitState = ConsecutiveHitState()
     private val lastAlerts = mutableMapOf<String, Long>()
 
     private var lastLoggedName = ""
@@ -210,7 +224,7 @@ class SoundMonitorService : Service() {
             return
         }
 
-        consecutiveHits.clear()
+        consecutiveHitState = ConsecutiveHitState()
         lastAlerts.clear()
         lastLoggedName = ""
         lastLoggedTime = 0L
@@ -664,7 +678,7 @@ class SoundMonitorService : Service() {
 
         if (event == null) {
 
-            consecutiveHits.clear()
+            consecutiveHitState = ConsecutiveHitState()
 
             sendUpdate(
                 eventName = "لم يظهر تصنيف مستهدف الآن"
@@ -673,11 +687,11 @@ class SoundMonitorService : Service() {
             return
         }
 
-        val hits =
-            (consecutiveHits[event.group] ?: 0) + 1
-
-        consecutiveHits.clear()
-        consecutiveHits[event.group] = hits
+        consecutiveHitState = ConsecutiveHitPolicy.next(
+            consecutiveHitState,
+            event.group
+        )
+        val hits = consecutiveHitState.count
 
         val percentage =
             (event.score * 100).toInt()
@@ -700,6 +714,7 @@ class SoundMonitorService : Service() {
 
         val eventTime = System.currentTimeMillis()
         val eventId = "$eventTime-${event.group}-${event.name}"
+        val historyGenerationAtEvent = historyGeneration
         val shouldLog =
             shouldPersistEvent(
                 isAlert = shouldAlert,
@@ -712,6 +727,7 @@ class SoundMonitorService : Service() {
             lastLoggedTime = now
             saveEvent(
                 expectedSession = currentSession,
+                expectedHistoryGeneration = historyGenerationAtEvent,
                 eventId = eventId,
                 name = event.name,
                 score = percentage,
@@ -737,6 +753,7 @@ class SoundMonitorService : Service() {
 
     private fun saveEvent(
         expectedSession: Long,
+        expectedHistoryGeneration: Long,
         eventId: String,
         name: String,
         score: Int,
@@ -751,6 +768,7 @@ class SoundMonitorService : Service() {
 
         val saved = synchronized(HISTORY_LOCK) {
             if (!isSessionActive(expectedSession)) return@synchronized false
+            if (historyGeneration != expectedHistoryGeneration) return@synchronized false
             val old = try {
                 JSONArray(prefs.getString(KEY_HISTORY, "[]"))
             } catch (_: Exception) {

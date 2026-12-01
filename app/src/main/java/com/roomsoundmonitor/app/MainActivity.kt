@@ -578,13 +578,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage("سيتم حذف جميع الأحداث المحفوظة. لا يمكن التراجع عن هذا الإجراء.")
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("مسح السجل") { _, _ ->
-                synchronized(SoundMonitorService.HISTORY_LOCK) {
-                    getSharedPreferences(prefsName, MODE_PRIVATE)
-                        .edit()
-                        .putString(SoundMonitorService.KEY_HISTORY, "[]")
-                        .remove("last_alert")
-                        .apply()
-                }
+                SoundMonitorService.clearHistory(this)
                 currentEvent = "لا يوجد اكتشاف بعد"
                 currentAlert = "لا توجد تنبيهات جديدة"
                 alertItem = null
