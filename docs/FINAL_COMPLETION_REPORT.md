@@ -4,7 +4,7 @@
 
 The work continued on the existing branch `manus/ui-ux-implementation` and PR #4. No new branch or PR was created. `main` was not modified and no pull request was merged.
 
-The latest source changes in this completion pass are not committed yet at the time this report is written. The final commit SHA will be reported after the commit and push are completed. The existing previous commits remain:
+The completion-pass source changes are in commit `6626a3eb6eb4fc7982957bd8c87e4026c2d66416` (`Harden hit confirmation and history clearing`). The documentation update that records the final pushed state follows in a separate commit. The existing previous commits remain:
 
 - `d3b5796d048d004f4981bc5c58591695f8d17e50` — alert/history hardening and sound-category coverage.
 - `a8fef24c0af32ff2ef7368ef3f0e897c557881a3` — live dBFS gauge and measurement tests.
