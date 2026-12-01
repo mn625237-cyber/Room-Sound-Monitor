@@ -29,8 +29,6 @@ import org.tensorflow.lite.support.audio.TensorAudio
 import org.tensorflow.lite.task.audio.classifier.AudioClassifier
 import org.tensorflow.lite.task.audio.classifier.Classifications
 import java.util.Locale
-import kotlin.math.log10
-import kotlin.math.sqrt
 
 class SoundMonitorService : Service() {
 
@@ -284,6 +282,7 @@ class SoundMonitorService : Service() {
                 var totalSamples = 0L
                 var lastClassification = 0L
                 var lastLevelUpdate = 0L
+                var smoothedDbfs = -90.0
 
                 while (isSessionActive(currentSession)) {
 
@@ -300,20 +299,8 @@ class SoundMonitorService : Service() {
                             continue
                         }
 
-                        var sum = 0.0
-
-                        for (i in 0 until count) {
-                            val value = buffer[i].toDouble()
-                            sum += value * value
-                        }
-
-                        val rms = sqrt(sum / count)
-
-                        val db = if (rms > 0.000001) {
-                            20.0 * log10(rms)
-                        } else {
-                            -90.0
-                        }
+                        val db = SoundLevelPolicy.rmsDbfs(buffer, count)
+                        smoothedDbfs = SoundLevelPolicy.smoothDbfs(smoothedDbfs, db)
 
                         tensor.load(buffer, 0, count)
 
@@ -322,17 +309,15 @@ class SoundMonitorService : Service() {
                         val now =
                             android.os.SystemClock.elapsedRealtime()
 
-                        if (now - lastLevelUpdate >= 500) {
+                        if (now - lastLevelUpdate >= 200) {
 
                             lastLevelUpdate = now
 
-                            val level = (
-                                ((db + 60.0) / 60.0) * 100
-                            ).toInt().coerceIn(0, 100)
+                            val level = SoundLevelPolicy.toGaugePercent(smoothedDbfs)
 
                             sendUpdate(
                                 level = level,
-                                db = db.toInt()
+                                db = smoothedDbfs.toInt()
                             )
                         }
 
@@ -726,6 +711,7 @@ class SoundMonitorService : Service() {
             lastLoggedName = event.name
             lastLoggedTime = now
             saveEvent(
+                expectedSession = currentSession,
                 eventId = eventId,
                 name = event.name,
                 score = percentage,
@@ -750,6 +736,7 @@ class SoundMonitorService : Service() {
     }
 
     private fun saveEvent(
+        expectedSession: Long,
         eventId: String,
         name: String,
         score: Int,
@@ -762,7 +749,8 @@ class SoundMonitorService : Service() {
             MODE_PRIVATE
         )
 
-        synchronized(HISTORY_LOCK) {
+        val saved = synchronized(HISTORY_LOCK) {
+            if (!isSessionActive(expectedSession)) return@synchronized false
             val old = try {
                 JSONArray(prefs.getString(KEY_HISTORY, "[]"))
             } catch (_: Exception) {
@@ -787,9 +775,12 @@ class SoundMonitorService : Service() {
             val editor = prefs.edit().putString(KEY_HISTORY, updated.toString())
             if (alert) editor.putString("last_alert", "تنبيه: $name")
             editor.apply()
+            true
         }
 
-        sendUpdate(historyChanged = true)
+        if (saved && isSessionActive(expectedSession)) {
+            sendUpdate(historyChanged = true)
+        }
     }
 
     private fun clearLastAlert() {

@@ -69,10 +69,11 @@ class MainActivity : AppCompatActivity() {
     private var monitorMicrophone: ImageView? = null
     private var monitorLevelText: TextView? = null
     private var monitorLastText: TextView? = null
-    private var monitorActionButton: Button? = null
+    private var monitorGauge: SoundLevelGaugeView? = null
     private var monitorEventsContainer: LinearLayout? = null
 
     private var currentDb = -90
+    private var currentLevel = 0
     private var currentEvent = "لا يوجد اكتشاف بعد"
     private var currentAlert = "لا توجد تنبيهات جديدة"
     private var alertItem: HistoryItem? = null
@@ -106,6 +107,9 @@ class MainActivity : AppCompatActivity() {
             intent.getStringExtra("error")?.let { currentAlert = it }
             if (intent.hasExtra("db")) {
                 currentDb = intent.getIntExtra("db", -90)
+            }
+            if (intent.hasExtra("level")) {
+                currentLevel = intent.getIntExtra("level", 0).coerceIn(0, 100)
             }
             if (intent.getBooleanExtra("alert", false)) {
                 currentAlert = "تم اكتشاف صوت"
@@ -276,18 +280,20 @@ class MainActivity : AppCompatActivity() {
         content.addView(statusCard, fullWidth())
         addSpace(content, 16)
 
-        monitorActionButton = makePrimaryButton(if (isActive()) "إيقاف المراقبة" else "بدء المراقبة")
-        monitorActionButton?.setOnClickListener {
+        monitorGauge = SoundLevelGaugeView(this)
+        monitorGauge?.setMonitoringActive(isActive())
+        monitorGauge?.setLevel(currentLevel)
+        monitorGauge?.setOnClickListener {
             if (isActive()) stopMonitoring() else requestPermissionsAndStart()
         }
-        content.addView(monitorActionButton, fullWidth())
+        content.addView(monitorGauge, fullWidth().apply { height = dp(286) })
         addSpace(content, 16)
 
         val lastCard = makeCard()
         lastCard.addView(makeSectionTitle("آخر اكتشاف"), fullWidth())
         monitorLastText = makeText(currentEvent, 17f, primaryText, true)
         lastCard.addView(monitorLastText, fullWidth())
-        monitorLevelText = makeText("مستوى الصوت: $currentDb dB", 14f, secondaryText)
+        monitorLevelText = makeText("المستوى الرقمي: $currentDb dBFS", 14f, secondaryText)
         lastCard.addView(monitorLevelText, fullWidth())
         content.addView(lastCard, fullWidth())
         addSpace(content, 16)
@@ -705,7 +711,9 @@ class MainActivity : AppCompatActivity() {
     private fun refreshRenderedState(renderTab: Boolean = false) {
         if (!::screenContainer.isInitialized) return
         syncMonitorVisualState()
-        monitorLevelText?.text = "مستوى الصوت: $currentDb dB"
+        monitorLevelText?.text = "المستوى الرقمي: $currentDb dBFS"
+        monitorGauge?.setMonitoringActive(isActive())
+        monitorGauge?.setLevel(currentLevel)
         monitorLastText?.text = currentEvent
         monitorEventsContainer?.let { renderRecentEvents(it, 5) }
         if (renderTab) renderCurrentTab()
@@ -730,7 +738,8 @@ class MainActivity : AppCompatActivity() {
         monitorMicrophone?.setColorFilter(
             if (active) activeGreen else Color.rgb(125, 125, 125)
         )
-        monitorActionButton?.text = if (active) "إيقاف المراقبة" else "بدء المراقبة"
+        monitorGauge?.setMonitoringActive(active)
+        monitorGauge?.setLevel(currentLevel)
     }
 
     private fun requestPermissionsAndStart() {
@@ -757,6 +766,7 @@ class MainActivity : AppCompatActivity() {
     private fun stopMonitoring() {
         startService(Intent(this, SoundMonitorService::class.java).setAction(SoundMonitorService.ACTION_STOP))
         currentDb = -90
+        currentLevel = 0
         alertItem = null
         refreshRenderedState()
     }
